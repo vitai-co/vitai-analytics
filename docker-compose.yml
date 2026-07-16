@@ -1,0 +1,43 @@
+# Umami on the NEW server (self-hosted, Docker).
+# Brings up Umami + its own PostgreSQL. All historical data lives in Postgres,
+# so migration = restore the dump from the old server into this `db` service.
+#
+# Usage:
+#   cp .env.example .env   # then fill real values (same APP_SECRET as old server!)
+#   docker compose up -d
+#   ./scripts/restore.sh   # after the DB is healthy
+#
+# NOTE: keep the Umami image tag the SAME (or newer) than the old server so the
+# restored schema is compatible. Pin an explicit version once known, e.g.
+#   ghcr.io/umami-software/umami:postgresql-v2.x.x
+services:
+  umami:
+    image: ghcr.io/umami-software/umami:postgresql-latest
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      # MUST match the old server's APP_SECRET, otherwise admin sessions / hashing break.
+      APP_SECRET: ${APP_SECRET}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - umami-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  umami-db-data:
